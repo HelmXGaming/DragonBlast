@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.2 — 2026-11-28
+
+### Português (BR)
+- **Idioma do jogo (sistema Xbox 360) (#8):** nova opção em **Mais → Sobre → Aplicativo → Idioma do jogo** (Celular/automático, Inglês, Espanhol, Francês, Alemão, Italiano e Japonês). O `XGetLanguage` no SDK agora respeita `--user_language` (antes ficava fixo em inglês), liberando o espanhol e o francês já presentes na ISO americana.
+- **Editor de controles: D-Pad completo (#7):** adicionados os botões direcionais (`↑`, `↓`, `←`, `→`) em **Botões do controle** e `←`, `→`, `L3`, `R3` no editor de macros, permitindo adicionar D-Pad Esquerda/Direita diretamente para usar a fusão.
+- **Otimização de CPU, pacing e temperatura (#5):**
+  - Backoff cooperativo nos loops de espera em `NtYieldExecution` (`rb2_yield_backoff_us`, ajustável ao vivo), reduzindo o uso contínuo de 80–100% nos cores grandes e o aquecimento.
+  - Fim do duplo pacing no Renut (`rb2_renut_skip_vsync_timer`): o timer antigo de vsync é desativado quando o Renut está ativo, deixando o ritmo dos quadros com o próprio Renut.
+  - Afinidade de threads no Renut: chips com cores médios fortes (≥ 3,2 GHz) agora mantêm o jogo fora do prime core por padrão (como no modo 5), evitando picos de 100% e calor excessivo.
+
+### English
+- **Game language (Xbox 360 system language) (#8):** new option under **More → About → App → Game language** (Phone/auto, English, Spanish, French, German, Italian, Japanese). `XGetLanguage` in the SDK now returns `--user_language` instead of hardcoded English, unlocking Spanish and French built into the USA disc.
+- **Controls editor: full D-Pad support (#7):** added D-Pad directions (`↑`, `↓`, `←`, `→`) under **Pad buttons** and `←`, `→`, `L3`, `R3` in the macro editor, making it easy to add D-Pad Left/Right for Fusion.
+- **CPU, pacing and thermal optimizations (#5):**
+  - Cooperative backoff on `NtYieldExecution` spin-wait loops (`rb2_yield_backoff_us`, hot-reloadable), cutting constant 80–100% big-core usage and heat.
+  - Removed double pacing on Renut (`rb2_renut_skip_vsync_timer`): the legacy vsync timer is skipped when Renut is active so Renut paces swaps on its own grid.
+  - Renut thread affinity: chips with strong mid cores (≥ 3.2 GHz) now keep the game off the prime core by default (matching mode 5) to prevent 100% prime-core spikes and thermal throttling.
+
+### Español
+- **Idioma del juego (sistema Xbox 360) (#8):** nueva opción en **Más → Acerca de → Aplicación → Idioma del juego** (Móvil/automático, Inglés, Español, Francés, Alemán, Italiano y Japonés). `XGetLanguage` en el SDK ahora respeta `--user_language` en lugar de quedarse fijo en inglés, desbloqueando el español y el francés incluidos en el disco USA.
+- **Editor de controles: cruceta (D-Pad) completa (#7):** añadidos los botones direccionales (`↑`, `↓`, `←`, `→`) en **Botones del mando** y `←`, `→`, `L3`, `R3` en el editor de macros, permitiendo añadir D-Pad Izquierda/Derecha directamente para la fusión.
+- **Optimizaciones de CPU, ritmo de cuadros y temperatura (#5):**
+  - Espera cooperativa (backoff) en los bucles activos de `NtYieldExecution` (`rb2_yield_backoff_us`, ajustable en vivo), reduciendo el uso constante del 80–100% en los núcleos grandes y el calentamiento.
+  - Eliminado el doble pacing en Renut (`rb2_renut_skip_vsync_timer`): el temporizador de vsync anterior se omite con Renut activo para que Renut controle el ritmo de los cuadros directamente.
+  - Afinidad de hilos en Renut: los chips con núcleos medios potentes (≥ 3,2 GHz) mantienen el juego fuera del núcleo prime por defecto (como en el modo 5), evitando picos al 100% y sobrecalentamiento.
+
 ## 0.3.1 — 2026-11-19
 Not tested on a device yet (none was free): built and checked on the PC only.
 

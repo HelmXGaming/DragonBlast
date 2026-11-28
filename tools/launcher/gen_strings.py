@@ -484,6 +484,11 @@ s("about_app", "App", "Aplicativo", "Aplicación")
 s("about_language", "Language", "Idioma", "Idioma")
 s("about_language_short", "Follows the phone unless you pick one.", "Segue o celular, a não ser que você escolha um.", "Sigue al móvil salvo que elijas uno.")
 s("about_language_system", "Phone", "Celular", "Móvil")
+s("about_game_language", "Game language", "Idioma do jogo", "Idioma del juego")
+s("about_game_language_short", "Xbox 360 system language (e.g. Spanish on the USA disc).", "Idioma do sistema Xbox 360 (ex.: espanhol na ISO americana).", "Idioma del sistema Xbox 360 (p. ej., español en el disco USA).")
+s("about_game_language_long", "Sets the Xbox 360 console language reported to Raging Blast 2. The USA disc includes English, Spanish and French menus and subtitles. Phone follows your device language (falling back to English for languages not on the disc).",
+  "Define o idioma do console Xbox 360 informado ao Raging Blast 2. O disco americano inclui menus e legendas em inglês, espanhol e francês. Celular segue o idioma do aparelho (usando inglês quando o idioma não existe no disco).",
+  "Define el idioma de la consola Xbox 360 que ve Raging Blast 2. El disco americano incluye menús y subtítulos en inglés, español y francés. Móvil sigue el idioma del dispositivo (usando inglés si el idioma no está en el disco).")
 s("about_legal", "Legal", "Aviso legal", "Aviso legal")
 s("about_legal_text", "No game data comes with this app: you need your own legally obtained copy of Dragon Ball: Raging Blast 2 for Xbox 360. Dragon Ball and Raging Blast are trademarks of their owners; this project is not affiliated with or endorsed by them. Icons, artwork and animations here are original.",
   "Este app não traz nenhum arquivo do jogo: você precisa da sua própria cópia legal do Dragon Ball: Raging Blast 2 de Xbox 360. Dragon Ball e Raging Blast são marcas de seus donos; este projeto não tem ligação nem aprovação deles. Ícones, artes e animações daqui são originais.",

@@ -392,6 +392,22 @@ public final class LaunchConfig {
         if (DRIVER_ENV[driver] != null) args.add("--android_vulkan_driver_env=" + DRIVER_ENV[driver]);
     }
 
+    /** Xbox 360 system language ID (XLanguage enum) from the launcher setting ("auto" follows the device locale). */
+    static int gameLanguageId(Context context) {
+        String key = context.getSharedPreferences("options", Context.MODE_PRIVATE).getString("game_language", "auto");
+        if ("auto".equals(key)) {
+            key = java.util.Locale.getDefault().getLanguage().toLowerCase(java.util.Locale.US);
+        }
+        switch (key) {
+            case "ja": return 2;
+            case "de": return 3;
+            case "fr": return 4;
+            case "es": return 5;
+            case "it": return 6;
+            default:   return 1;  // English (default for pt and unsupported locales on the USA disc)
+        }
+    }
+
     static String[] buildArguments(Context context) {
         File root = root(context);
         // The CLI parser rejects a repeated non-boolean option, so later sources replace earlier ones.
@@ -471,6 +487,7 @@ public final class LaunchConfig {
         // Dragon Blast launcher options. The game puts its music and voices on the 5.1 center
         // channel; folding to stereo ourselves keeps them on phone speakers.
         defaults.add("--audio_force_stereo=" + opts.getBoolean("audio_stereo", true));
+        defaults.add("--user_language=" + gameLanguageId(context));
         if (opts.getBoolean("verbose_log", false)) {
             defaults.add("--log_level=debug");
         }

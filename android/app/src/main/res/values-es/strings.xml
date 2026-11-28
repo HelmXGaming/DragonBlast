@@ -420,6 +420,9 @@
     <string name="about_language">Idioma</string>
     <string name="about_language_short">Sigue al móvil salvo que elijas uno.</string>
     <string name="about_language_system">Móvil</string>
+    <string name="about_game_language">Idioma del juego</string>
+    <string name="about_game_language_short">Idioma del sistema Xbox 360 (p. ej., español en el disco USA).</string>
+    <string name="about_game_language_long">Define el idioma de la consola Xbox 360 que ve Raging Blast 2. El disco americano incluye menús y subtítulos en inglés, español y francés. Móvil sigue el idioma del dispositivo (usando inglés si el idioma no está en el disco).</string>
     <string name="about_legal">Aviso legal</string>
     <string name="about_legal_text">Esta app no incluye datos del juego: necesitas tu propia copia legal de Dragon Ball: Raging Blast 2 para Xbox 360. Dragon Ball y Raging Blast son marcas de sus dueños; este proyecto no está afiliado ni respaldado por ellos. Los iconos, ilustraciones y animaciones son originales.</string>
     <string name="about_notices">Licencias de código abierto</string>

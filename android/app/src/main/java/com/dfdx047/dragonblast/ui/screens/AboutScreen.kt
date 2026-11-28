@@ -42,6 +42,7 @@ import com.dfdx047.dragonblast.BuildConfig
 import com.dfdx047.dragonblast.DragonBlastApp
 import com.dfdx047.dragonblast.R
 import com.dfdx047.dragonblast.data.AppLanguage
+import com.dfdx047.dragonblast.data.GameLanguage
 import com.dfdx047.dragonblast.ui.LauncherViewModel
 import com.dfdx047.dragonblast.ui.components.CardsPage
 import com.dfdx047.dragonblast.ui.components.Choice
@@ -149,6 +150,22 @@ fun AboutScreen(vm: LauncherViewModel) {
                 ),
                 selected = vm.settings.language,
                 onSelect = { l -> vm.update { it.copy(language = l) } },
+            )
+            Divider()
+            ChoiceRow(
+                title = stringResource(R.string.about_game_language),
+                help = help(R.string.about_game_language_short, R.string.about_game_language_long),
+                options = listOf(
+                    Choice(GameLanguage.AUTO, stringResource(R.string.about_language_system)),
+                    Choice(GameLanguage.EN, "English"),
+                    Choice(GameLanguage.ES, "Español"),
+                    Choice(GameLanguage.FR, "Français"),
+                    Choice(GameLanguage.DE, "Deutsch"),
+                    Choice(GameLanguage.IT, "Italiano"),
+                    Choice(GameLanguage.JA, "日本語"),
+                ),
+                selected = vm.settings.gameLanguage,
+                onSelect = { l -> vm.update { it.copy(gameLanguage = l) } },
             )
         }
 

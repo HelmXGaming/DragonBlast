@@ -313,6 +313,7 @@ private fun AddMenu(open: Boolean, layout: ControlLayout, scheme: ControlScheme,
         HorizontalDivider()
         Text(stringResource(R.string.editor_pad_buttons), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp))
         listOf(PadInput.A, PadInput.B, PadInput.X, PadInput.Y, PadInput.LB, PadInput.RB, PadInput.LT, PadInput.RT,
+            PadInput.UP, PadInput.DOWN, PadInput.LEFT, PadInput.RIGHT,
             PadInput.BACK, PadInput.START, PadInput.L3, PadInput.R3).forEach { input ->
             DropdownMenuItem(
                 text = { Text(GameActions.classicLabel(input, scheme == ControlScheme.TENKAICHI)) },
@@ -430,7 +431,8 @@ private fun LabeledSlider(title: String, value: Float, range: ClosedFloatingPoin
 
 private val MACRO_INPUTS = listOf(
     PadInput.X, PadInput.Y, PadInput.A, PadInput.B, PadInput.LB, PadInput.RB, PadInput.LT, PadInput.RT,
-    PadInput.UP, PadInput.DOWN, PadInput.FORWARD, PadInput.BACKWARD,
+    PadInput.L3, PadInput.R3,
+    PadInput.UP, PadInput.DOWN, PadInput.LEFT, PadInput.RIGHT, PadInput.FORWARD, PadInput.BACKWARD,
 )
 
 @Composable

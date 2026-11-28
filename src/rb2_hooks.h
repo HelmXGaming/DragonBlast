@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <thread>
@@ -17,11 +19,23 @@ REXCVAR_DEFINE_BOOL(rb2_vsync_timer, true, "RB2",
                     "Replace SpGameServer::_vsyncWait with a sleep to the next 1/rb2_vsync_hz "
                     "boundary (the original project's frame-rate fix); false = the game's own wait");
 REXCVAR_DEFINE_UINT32(rb2_vsync_hz, 60, "RB2", "Tick rate of the replaced vsync wait");
+REXCVAR_DEFINE_BOOL(rb2_renut_skip_vsync_timer, true, "RB2",
+                    "Renut: skip the rb2_vsync_timer sleep (Renut paces Swap itself; avoids double pacing)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_UINT32(rb2_yield_backoff_us, 50, "RB2",
+                      "Backoff sleep in microseconds when a guest thread spins in NtYieldExecution "
+                      "(0 = raw sched_yield; reduces CPU usage and heat on Android)")
+    .range(0, 1000)
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
+REXCVAR_DEFINE_BOOL(rb2_yield_stats, false, "RB2",
+                    "Log NtYieldExecution spin-wait counts every 5 s (diagnostic)")
+    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 
 REXCVAR_DEFINE_BOOL(rb2_trace_loads, false, "RB2",
                     "Log the middleware's asynchronous file loads (path, destination, status)");
 
 extern "C" REX_FUNC(__imp__sub_8249B680);
+extern "C" REX_FUNC(__imp__sub_823F08D0);
 extern "C" REX_FUNC(__imp__sub_82469320);
 extern "C" REX_FUNC(__imp__sub_82469150);
 
@@ -55,11 +69,22 @@ REX_HOOK_RAW(sub_82469150) {
 extern "C" void rex_wait_while_in_background();
 #endif
 
+#if defined(DB_RENUT)
+#include "renut_engine/gpu/banjo_renut_select.h"
+#endif
+
 // SpGameServer::_vsyncWait
 REX_HOOK_RAW(sub_8249B680) {
   REX_FUNC_PROLOGUE();
 #if defined(__ANDROID__)
   rex_wait_while_in_background();
+#endif
+#if defined(DB_RENUT)
+  // Renut paces Swap on its own VBlank/display_sync grid (sa2_renut_pacing.cpp); sleeping to an
+  // independent steady_clock boundary here causes double pacing and drops ~5% of frames.
+  if (banjo::renut_gpu::Active() && REXCVAR_GET(rb2_renut_skip_vsync_timer)) {
+    return;
+  }
 #endif
   if (!REXCVAR_GET(rb2_vsync_timer)) {
     __imp__sub_8249B680(ctx, base);
@@ -69,6 +94,52 @@ REX_HOOK_RAW(sub_8249B680) {
   const auto interval = std::chrono::nanoseconds(1000000000LL / hz);
   const auto now = std::chrono::steady_clock::now();
   std::this_thread::sleep_until(now + (interval - now.time_since_epoch() % interval));
+}
+
+// Guest NtYieldExecution wrapper (sub_823F08D0): RB2 uses tight spin-wait loops around this call
+// in its job system, command-buffer sync, and Present VBlank wait. On Android, sched_yield() on an
+// uncontended big core returns in ~1 us, pinning 3+ cores at 80-100% and raising temperature.
+// After a few consecutive yields within 150 us, back off with a short sleep so waiting threads
+// actually idle without hurting frame pacing.
+REX_HOOK_RAW(sub_823F08D0) {
+  REX_FUNC_PROLOGUE();
+  const uint32_t backoff_us = REXCVAR_GET(rb2_yield_backoff_us);
+  if (backoff_us == 0) {
+    __imp__sub_823F08D0(ctx, base);
+    return;
+  }
+  using clock = std::chrono::steady_clock;
+  thread_local clock::time_point last_yield{};
+  thread_local uint32_t spin_streak = 0;
+  const auto now = clock::now();
+  const auto dt_us = std::chrono::duration_cast<std::chrono::microseconds>(now - last_yield).count();
+  if (dt_us >= 0 && dt_us <= 200) {
+    ++spin_streak;
+  } else {
+    spin_streak = 0;
+  }
+  static std::atomic<uint64_t> total_yields{0}, slept_yields{0};
+  total_yields.fetch_add(1, std::memory_order_relaxed);
+  if (spin_streak >= 4) {
+    // Progressive backoff: backoff_us -> 2x -> 4x (capped at 400 us) while spinning continuously.
+    const uint32_t shift = spin_streak >= 32 ? 2u : (spin_streak >= 12 ? 1u : 0u);
+    const uint32_t sleep_us = std::min<uint32_t>(backoff_us << shift, 400u);
+    std::this_thread::sleep_for(std::chrono::microseconds(sleep_us));
+    slept_yields.fetch_add(1, std::memory_order_relaxed);
+  } else {
+    __imp__sub_823F08D0(ctx, base);
+  }
+  last_yield = clock::now();
+  if (REXCVAR_GET(rb2_yield_stats)) {
+    static std::atomic<int64_t> last_log_ms{0};
+    const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(last_yield.time_since_epoch()).count();
+    int64_t prev = last_log_ms.load(std::memory_order_relaxed);
+    if (now_ms - prev >= 5000 && last_log_ms.compare_exchange_strong(prev, now_ms, std::memory_order_relaxed)) {
+      REXLOG_INFO("rb2 yield (5s): total={}, backed_off={}, backoff_us={}",
+                  total_yields.exchange(0, std::memory_order_relaxed),
+                  slept_yields.exchange(0, std::memory_order_relaxed), backoff_us);
+    }
+  }
 }
 
 // --- Middleware error trace (rb2_trace_cri) --------------------------------------------------

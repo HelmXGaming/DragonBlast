@@ -36,6 +36,17 @@ enum class Haptics(val key: String) { OFF("off"), LIGHT("light"), STRONG("strong
 /** App language: the phone's (pt -> Portuguese, es -> Spanish, anything else -> English) or a fixed one. */
 enum class AppLanguage(val tag: String) { SYSTEM(""), EN("en"), PT("pt-BR"), ES("es") }
 
+/** Xbox 360 system language passed to the game (--user_language, XLanguage enum). */
+enum class GameLanguage(val key: String, val xlang: Int) {
+    AUTO("auto", 0),
+    EN("en", 1),
+    ES("es", 5),
+    FR("fr", 4),
+    DE("de", 3),
+    IT("it", 6),
+    JA("ja", 2),
+}
+
 data class Settings(
     // Home
     val orientation: Orientation = Orientation.LANDSCAPE,
@@ -69,6 +80,7 @@ data class Settings(
     val extraArgs: String = "",
     // App
     val language: AppLanguage = AppLanguage.SYSTEM,
+    val gameLanguage: GameLanguage = GameLanguage.AUTO,
     /** Look for a new release when the launcher opens (Updater, at most every 12 h). */
     val autoUpdates: Boolean = true,
 )
@@ -115,6 +127,7 @@ class SettingsStore(context: Context) {
             gpuStats = prefs.getBoolean("gpu_stats", false),
             extraArgs = prefs.getString("extra_args", "") ?: "",
             language = e("language", AppLanguage.entries.toTypedArray(), d.language) { it.name },
+            gameLanguage = e("game_language", GameLanguage.entries.toTypedArray(), d.gameLanguage) { it.key },
         )
     }
 
@@ -149,6 +162,7 @@ class SettingsStore(context: Context) {
             .putBoolean("gpu_stats", s.gpuStats)
             .putString("extra_args", s.extraArgs)
             .putString("language", s.language.name)
+            .putString("game_language", s.gameLanguage.key)
             .apply()
     }
 

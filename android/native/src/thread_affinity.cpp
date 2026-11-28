@@ -180,11 +180,11 @@ std::vector<int> FindPerformanceCores(int* total_cores) {
   return out;
 }
 
-// The mode in effect: modes that put the command processor on the prime cores run as mode 5 when the
-// mid cores are strong enough on their own (android_affinity_use_prime restores them).
+// The mode in effect: modes that allow the prime cores run as mode 5 when the mid cores are strong
+// enough on their own (android_affinity_use_prime restores them).
 int Mode() {
   const int mode = REXCVAR_GET(android_affinity_mode);
-  if (g_strong_mids && !REXCVAR_GET(android_affinity_use_prime) && (mode == 2 || mode == 3 || mode == 6)) {
+  if (g_strong_mids && !REXCVAR_GET(android_affinity_use_prime) && (mode == 1 || mode == 2 || mode == 3 || mode == 6)) {
     return 5;
   }
   return mode;
