@@ -488,6 +488,11 @@ public final class LaunchConfig {
         // channel; folding to stereo ourselves keeps them on phone speakers.
         defaults.add("--audio_force_stereo=" + opts.getBoolean("audio_stereo", true));
         defaults.add("--user_language=" + gameLanguageId(context));
+        // Mods (launcher Mods tab): the enabled replacement mods, laid over the game files in memory by the engine.
+        File modsActive = new File(new File(root, "mods"), "active.txt");
+        if (opts.getBoolean("mods_enabled", true) && modsActive.isFile() && modsActive.length() > 0) {
+            defaults.add("--mods_overlay_list=" + modsActive);
+        }
         if (opts.getBoolean("verbose_log", false)) {
             defaults.add("--log_level=debug");
         }

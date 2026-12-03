@@ -31,13 +31,22 @@ próximo (mesmo SDK, Renut, launcher): `~/AndroidStudioProjects/Dragon-Burst`.
   (SDL GameActivity, menu in-game) em `org/rb2recomp/android/` (pacote antigo mantido por causa dos nomes JNI).
 - As configurações ficam em SharedPreferences `options`; as chaves do RB2-Android (`render_scale`, `fsr`, `fps_mode`,
   `show_fps`, `gpu_driver`, `custom_driver_*`) são lidas pelo `LaunchConfig.java` no arranque do jogo.
-- Textos: `python3 tools/launcher/gen_strings.py android/app/src/main/res` gera `values/`, `values-pt/`, `values-es/` (EN, PT-BR, ES; segue o celular,
-  outro idioma → inglês). Ícone: `python3 tools/launcher/icon_gen.py .` (fontes SVG em `docs/art/`).
+- Textos: `python3 tools/launcher/gen_strings.py android/app/src/main/res` gera `values/strings.xml`. **Só inglês** (decisão do
+  desenvolvedor, 2026-12-03): sem `values-pt`/`values-es`, sem seletor de idioma do app; o idioma do jogo (Sobre) continua. Ícone: `python3 tools/launcher/icon_gen.py .` (fontes SVG em `docs/art/`).
 - Tudo o que um teste gera fica em `build/` (ignorado): `build/shots`, `build/apk`, `build/tmp`.
 - Controles na tela: `controls/ControlModel.kt` (layouts dos três esquemas, ajudantes, store em `files/controls`),
   `game/TouchControlsView.kt` (desenho e toque), `game/HelperEngine.kt` (60 Hz → `org/libsdl/app/DragonBlastPad.java`,
   controle SDL virtual VID 0x1209 / PID 0xDB01), `game/TouchOverlay.kt` (liga tudo no `GameActivity`),
   `controls/ControlsEditorActivity.kt`. No build só-launcher essas três peças do SDL ficam de fora.
+  - Mods (aba Mods, em Mais): `data/Mods.kt` (`ModStore`: importa .zip/.rb2mod em `files/mods/<id>/content`, metadados
+    `dragonblast_mod.json`, liga/desliga, `files/mods/active.txt` = pastas de overlay ligadas, a mais nova primeiro),
+    `ui/screens/ModsScreen.kt`, `LaunchConfig` passa `--mods_overlay_list=` (chave `mods_enabled`). Patch 0049 do SDK
+    (`HostPathDevice::ApplyOverlay`): cada arquivo do overlay substitui na árvore em memória o arquivo do jogo de mesmo
+    caminho relativo (sem diferenciar maiúsculas); o jogo em disco não muda. Teste JVM: `ModStoreTest`
+    (`RB2MOD_SAMPLE=<.rb2mod>` liga o teste com o pacote real). **Limite:** o overlay é por arquivo do disco; quase todo o
+    conteúdo do RB2 fica dentro dos `st_pack_*.afs`, então mods de assets precisam de um overlay por entrada de pacote
+    (hook no carregador CRI `sub_82469320`), ainda não feito. Mods `.rb2mod` (personagem novo por ID, do Mod Manager do
+    port de PC) são guardados e listados, mas sem carregador de personagem não podem ser ligados.
   - Posições: frações de uma tela 16:9 levadas à tela real por `ScreenMap` (cada lado guarda a distância da sua
     borda); layouts salvos com `version` 1 continuam lineares. Guia dos controles: `controls/ControlsGuideActivity.kt`.
   - Controle físico: `controls/PadRemap.kt` + `PadRemapActivity.kt` (perfis `rb2` / `bt3` em
@@ -50,7 +59,7 @@ próximo (mesmo SDK, Renut, launcher): `~/AndroidStudioProjects/Dragon-Burst`.
 - Só a launcher (sem o SDK ao lado do repositório o build entra sozinho nesse modo):
   `cd android && ./gradlew assembleRelease` → `app/build/outputs/apk/release/app-release.apk`.
 - Jogo completo (tudo dentro de `build/`, com `TMPDIR=build/tmp`):
-  1. `tools/android/prepare_sdk.sh` → `build/rexglue-sdk-android` (v0.10.0 + base de terceiros + patches 0001–0047).
+  1. `tools/android/prepare_sdk.sh` → `build/rexglue-sdk-android` (v0.10.0 + base de terceiros + patches 0001–0049).
      Precisa do `spirv-cross`: sem pacote no sistema, ele foi compilado em `build/third_party/spirv-cross-build`
      (tag vulkan-sdk-1.4.304.0) e o script o encontra sozinho.
   2. `tools/android/build_host_cli.sh` (recompilador `rexglue` para o PC).

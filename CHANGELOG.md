@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Mods tab (More → Mods):** add a `.zip` or `.rb2mod`, switch mods on and off, remove them, master "Enable mods" switch.
+  Replacement mods (a `data/` tree) are laid over the game's files in memory at start-up (SDK patch 0049,
+  `--mods_overlay_list`); the extracted game is never modified. Limitation: the overlay works per file on disk, so mods
+  that edit assets inside the `st_pack_*.afs` archives need a pack-entry overlay that is not written yet. `.rb2mod`
+  new-character packages from the PC Mod Manager are stored and listed but cannot be switched on until the engine has a
+  character loader.
+- **English only:** the launcher is English-only; the Portuguese and Spanish strings and the app-language selector are
+  gone (the in-game language option stays).
+
 ## 0.3.2 — 2026-11-28
 
 ### Português (BR)

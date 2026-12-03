@@ -35,6 +35,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
@@ -77,6 +78,7 @@ import com.dfdx047.dragonblast.ui.screens.DebugScreen
 import com.dfdx047.dragonblast.ui.screens.DriversScreen
 import com.dfdx047.dragonblast.ui.screens.GraphicsScreen
 import com.dfdx047.dragonblast.ui.screens.HomeScreen
+import com.dfdx047.dragonblast.ui.screens.ModsScreen
 import com.dfdx047.dragonblast.ui.theme.DbColors
 
 /**
@@ -88,6 +90,7 @@ enum class LauncherTab(@StringRes val title: Int, val icon: ImageVector, val pri
     GRAPHICS(R.string.tab_graphics, Icons.Outlined.Tune),
     CONTROLS(R.string.tab_controls, Icons.Outlined.SportsEsports),
     MORE(R.string.tab_more, Icons.Outlined.MoreHoriz),
+    MODS(R.string.tab_mods, Icons.Outlined.Extension, false, R.string.more_mods_sub),
     DRIVERS(R.string.tab_drivers, Icons.Outlined.Memory, false, R.string.more_drivers_sub),
     DEBUG(R.string.tab_debug, Icons.Outlined.BugReport, false, R.string.more_debug_sub),
     ABOUT(R.string.tab_about, Icons.Outlined.Info, false, R.string.more_about_sub),
@@ -186,6 +189,7 @@ private fun Page(tab: LauncherTab, vm: LauncherViewModel, goTo: (LauncherTab) ->
                 LauncherTab.GRAPHICS -> GraphicsScreen(vm) { goTo(LauncherTab.DRIVERS) }
                 LauncherTab.CONTROLS -> ControlsScreen(vm)
                 LauncherTab.MORE -> MoreScreen(goTo)
+                LauncherTab.MODS -> SubPage(LauncherTab.MODS, goTo) { ModsScreen(vm) }
                 LauncherTab.DRIVERS -> SubPage(LauncherTab.DRIVERS, goTo) { DriversScreen(vm) }
                 LauncherTab.DEBUG -> SubPage(LauncherTab.DEBUG, goTo) { DebugScreen(vm) }
                 LauncherTab.ABOUT -> SubPage(LauncherTab.ABOUT, goTo) { AboutScreen(vm) }

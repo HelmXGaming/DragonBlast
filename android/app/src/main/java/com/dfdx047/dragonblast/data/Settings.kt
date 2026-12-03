@@ -33,9 +33,6 @@ enum class StickMode(val key: String) { FIXED("fixed"), DYNAMIC("dynamic") }
 
 enum class Haptics(val key: String) { OFF("off"), LIGHT("light"), STRONG("strong") }
 
-/** App language: the phone's (pt -> Portuguese, es -> Spanish, anything else -> English) or a fixed one. */
-enum class AppLanguage(val tag: String) { SYSTEM(""), EN("en"), PT("pt-BR"), ES("es") }
-
 /** Xbox 360 system language passed to the game (--user_language, XLanguage enum). */
 enum class GameLanguage(val key: String, val xlang: Int) {
     AUTO("auto", 0),
@@ -78,8 +75,9 @@ data class Settings(
     val verboseLog: Boolean = false,
     val gpuStats: Boolean = false,
     val extraArgs: String = "",
+    // Mods
+    val modsEnabled: Boolean = true,
     // App
-    val language: AppLanguage = AppLanguage.SYSTEM,
     val gameLanguage: GameLanguage = GameLanguage.AUTO,
     /** Look for a new release when the launcher opens (Updater, at most every 12 h). */
     val autoUpdates: Boolean = true,
@@ -126,7 +124,7 @@ class SettingsStore(context: Context) {
             verboseLog = prefs.getBoolean("verbose_log", false),
             gpuStats = prefs.getBoolean("gpu_stats", false),
             extraArgs = prefs.getString("extra_args", "") ?: "",
-            language = e("language", AppLanguage.entries.toTypedArray(), d.language) { it.name },
+            modsEnabled = prefs.getBoolean("mods_enabled", true),
             gameLanguage = e("game_language", GameLanguage.entries.toTypedArray(), d.gameLanguage) { it.key },
         )
     }
@@ -161,15 +159,13 @@ class SettingsStore(context: Context) {
             .putBoolean("verbose_log", s.verboseLog)
             .putBoolean("gpu_stats", s.gpuStats)
             .putString("extra_args", s.extraArgs)
-            .putString("language", s.language.name)
+            .putBoolean("mods_enabled", s.modsEnabled)
             .putString("game_language", s.gameLanguage.key)
             .apply()
     }
 
     fun reset() {
-        val keep = prefs.getString("language", null)
         prefs.edit().clear().apply()
-        if (keep != null) prefs.edit().putString("language", keep).apply()
     }
 
     /** Starting resolution: the game's own 720p, 360p on weak phones (LaunchConfig.weakDevice). */

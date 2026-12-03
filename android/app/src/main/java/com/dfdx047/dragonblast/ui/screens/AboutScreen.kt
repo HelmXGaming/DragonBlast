@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.dfdx047.dragonblast.BuildConfig
 import com.dfdx047.dragonblast.DragonBlastApp
 import com.dfdx047.dragonblast.R
-import com.dfdx047.dragonblast.data.AppLanguage
 import com.dfdx047.dragonblast.data.GameLanguage
 import com.dfdx047.dragonblast.ui.LauncherViewModel
 import com.dfdx047.dragonblast.ui.components.CardsPage
@@ -139,19 +138,6 @@ fun AboutScreen(vm: LauncherViewModel) {
         }
 
         SectionCard(stringResource(R.string.about_app), Icons.Outlined.Language) {
-            ChoiceRow(
-                title = stringResource(R.string.about_language),
-                help = help(R.string.about_language_short),
-                options = listOf(
-                    Choice(AppLanguage.SYSTEM, stringResource(R.string.about_language_system)),
-                    Choice(AppLanguage.PT, "Português"),
-                    Choice(AppLanguage.EN, "English"),
-                    Choice(AppLanguage.ES, "Español"),
-                ),
-                selected = vm.settings.language,
-                onSelect = { l -> vm.update { it.copy(language = l) } },
-            )
-            Divider()
             ChoiceRow(
                 title = stringResource(R.string.about_game_language),
                 help = help(R.string.about_game_language_short, R.string.about_game_language_long),

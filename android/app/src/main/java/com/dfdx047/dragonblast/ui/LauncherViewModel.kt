@@ -12,7 +12,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.dfdx047.dragonblast.DragonBlastApp
 import com.dfdx047.dragonblast.R
 import com.dfdx047.dragonblast.data.GameLib
 import com.dfdx047.dragonblast.data.Updater
@@ -24,6 +23,9 @@ import com.dfdx047.dragonblast.data.GpuInfo
 import com.dfdx047.dragonblast.data.InstallState
 import com.dfdx047.dragonblast.data.IsoFailure
 import com.dfdx047.dragonblast.data.IsoInstaller
+import com.dfdx047.dragonblast.data.Mod
+import com.dfdx047.dragonblast.data.ModException
+import com.dfdx047.dragonblast.data.ModStore
 import com.dfdx047.dragonblast.data.Settings
 import com.dfdx047.dragonblast.data.SettingsStore
 import com.dfdx047.dragonblast.drivers.DriverCatalog
@@ -72,6 +74,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var installedPulse by mutableStateOf(0)
         private set
 
+    var mods by mutableStateOf<List<Mod>>(emptyList())
     var installedDrivers by mutableStateOf<List<InstalledDriver>>(emptyList())
         private set
     var driverChoice by mutableStateOf(DriverStore.CHOICE_AUTO)
@@ -98,6 +101,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val st = InstallState.scan()
             val list = DriverStore.installed()
+            val modList = ModStore.list()
             val ctx = getApplication<Application>()
             withContext(Dispatchers.Main) {
                 install = st
@@ -107,6 +111,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     if (st.playable) play(ctx2)
                 }
                 installedDrivers = list
+                mods = modList
                 driverChoice = DriverStore.choice(ctx)
                 activeDriver = DriverStore.activeName(ctx)
             }
@@ -114,11 +119,63 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun update(transform: (Settings) -> Settings) {
-        val old = settings
-        val s = transform(old)
+        val s = transform(settings)
         settings = s
         store.save(s)
-        if (s.language != old.language) DragonBlastApp.applyLanguage(s.language)
+    }
+
+    // ---- mods ----
+
+    fun importMod(uri: Uri) {
+        if (busy != null) return
+        val ctx = getApplication<Application>()
+        val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: "mod.zip"
+        busy = Busy(R.string.busy_mod, name)
+        viewModelScope.launch(Dispatchers.IO) {
+            var result: UiMessage
+            try {
+                val m = ModStore.import(ctx, uri, name)
+                ModStore.writeActive(settings.modsEnabled)
+                result = UiMessage(if (m.kind == com.dfdx047.dragonblast.data.ModKind.CHARACTER) R.string.msg_mod_added_character else R.string.msg_mod_added, listOf(m.name))
+            } catch (e: ModException) {
+                result = UiMessage(when (e.reason) {
+                    ModException.Reason.OPEN -> R.string.mod_err_open
+                    ModException.Reason.UNSUPPORTED_FORMAT -> R.string.mod_err_format
+                    ModException.Reason.NOT_A_MOD -> R.string.mod_err_not_a_mod
+                    ModException.Reason.NO_SPACE -> R.string.mod_err_space
+                    ModException.Reason.TOO_BIG -> R.string.mod_err_big
+                    ModException.Reason.IO -> R.string.mod_err_io
+                })
+            }
+            withContext(Dispatchers.Main) {
+                busy = null
+                message = result
+                refresh()
+            }
+        }
+    }
+
+    fun setModEnabled(mod: Mod, on: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            ModStore.setEnabled(mod.id, on)
+            ModStore.writeActive(settings.modsEnabled)
+            withContext(Dispatchers.Main) { refresh() }
+        }
+    }
+
+    fun deleteMod(mod: Mod) {
+        viewModelScope.launch(Dispatchers.IO) {
+            ModStore.delete(mod.id)
+            ModStore.writeActive(settings.modsEnabled)
+            withContext(Dispatchers.Main) { refresh() }
+        }
+    }
+
+    fun setModsEnabled(on: Boolean) {
+        update { it.copy(modsEnabled = on) }
+        viewModelScope.launch(Dispatchers.IO) { ModStore.writeActive(on) }
     }
 
     fun resetSettings() {
