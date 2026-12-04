@@ -26,6 +26,18 @@ Everything below was measured on the USA Rev 1 disc (`default.xex` SHA-256 `d029
    costumes, and a requested ID. Its `.zpak` files are archive entries as they sit in the game's AFS, so they can be
    served through the entry overlay (SDK patch 0050) once the engine knows where to look.
 
+5. **The PC port reads mods from `Modloader\Characters\<id>_<name>\`** next to `Raging Blast 2.exe` (strings of the
+   Mod Manager 1.0.2, a .NET/Avalonia app): the manager only unpacks `.rb2mod` files into that folder, toggles them
+   (`ModManager\Disabled\Characters`, `Mods\Removed`) and organises IDs (mod IDs start at 101; 0-100 and the RB1
+   roster 120-192 are reserved). The loader itself is inside the PC port ("Raging Blast Engine", v0.9.8 or newer,
+   with a launcher that has a Mods button); it is not in the manager and not on GameBanana. Its source is not public.
+6. **A costume's model is three consecutive archive entries `[i, s, v]`** (geometry, `.spr`, `.vram`). Example: Vegeta
+   `071_vegeta_6` 1p = entries 5117-5119, 2p = 5120-5122. The older replacement mods (e.g. the "RB2 Character
+   Modpack" on GameBanana) are named `NNN_<name>_<form>_<1p|2p|3p>_{i,s,v}.zpak` and are exactly those entries in
+   the game's own `STPZ` format, so they map one-to-one onto `afs/<archive>/<index>.bin` (SDK patch 0050) without a
+   loader. Caveat: that pack was made from PS3 assets (inner names `..._PS3.spr`); X360-native mods (inner names
+   `..._X360.spr`, like the Vegeta Daima `.rb2mod`) are the ones that can work on this port unconverted.
+
 ## What the loader has to do
 
 For a mod character with ID N >= 100, every place that turns a character ID into data must find the mod's data:
