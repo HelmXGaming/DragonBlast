@@ -72,6 +72,18 @@ Each step needs the game running on a device: build the native libraries, instal
 That loop (and `adb`) lives on the developer's machine with the Poco attached, so steps 2 onward should be
 done there; steps 1 and the data tooling can be done anywhere with the disc.
 
+## Step 2 test mods (Vegeta 2p costume <- Vegeta Daima)
+
+`tools/mods/make_afs_mod.py --wrap` builds them from the Daima `.rb2mod`'s 2p `.zpak` files (raw STPK, inner names
+`..._X360.spr`) into entries 5120 (i) / 5121 (s) / 5122 (v) of `st_pack_battle_character_pt_x360.afs`:
+- `vegeta-daima-2p-wrapped.zip`: STPK wrapped as STPZ/0DCS with stored (`0RCS`) chunks, laid out like retail entries
+  (round-trips through `dcs()`).
+- `vegeta-daima-2p-raw.zip`: the raw STPK as is.
+Test: import, enable, start the game, pick Vegeta, choose the 2p costume. Try `wrapped` first; if the game hangs or
+crashes while loading, try `raw`. Risks: the loader may not accept stored chunks; the Daima textures (vram ~10 MB)
+are far bigger than the retail ones (~0.45 MB), which may overflow a fixed buffer. Run with `--afs_trace=true` to see
+whether the entries were read at all.
+
 ## Tracing which entries the game reads (patch 0051)
 
 Run the game with `--afs_trace=true` (Debug tab, extra arguments). The first read of each AFS entry is logged once
