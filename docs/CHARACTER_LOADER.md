@@ -72,6 +72,13 @@ Each step needs the game running on a device: build the native libraries, instal
 That loop (and `adb`) lives on the developer's machine with the Poco attached, so steps 2 onward should be
 done there; steps 1 and the data tooling can be done anywhere with the disc.
 
+## Tracing which entries the game reads (patch 0051)
+
+Run the game with `--afs_trace=true` (Debug tab, extra arguments). The first read of each AFS entry is logged once
+to `logs/rb2.log` as `AFS read <archive> entry <N> (<bytes> bytes, offset <off>)`, including entries served from a
+mod. Pick a character, start a fight, and the log lists exactly which entries that ID pulled in: this maps ID to
+entries without more static analysis. Verified on the host against a reference file (each entry logged once).
+
 ## Tools used
 
 - `tools/mods/afs_index.py` (names inside each archive entry).

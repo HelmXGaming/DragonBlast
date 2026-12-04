@@ -1,0 +1,138 @@
+diff --git a/include/rex/filesystem/devices/host_path_file.h b/include/rex/filesystem/devices/host_path_file.h
+index f75e3c40..4e53bff6 100644
+--- a/include/rex/filesystem/devices/host_path_file.h
++++ b/include/rex/filesystem/devices/host_path_file.h
+@@ -14,6 +14,7 @@
+ #include <memory>
+ #include <span>
+ #include <string>
++#include <vector>
+ 
+ #include <rex/filesystem.h>
+ #include <rex/filesystem/devices/afs_patch.h>
+@@ -36,8 +37,22 @@ class HostPathFile : public File {
+                      size_t* out_bytes_written) override;
+   X_STATUS SetLength(size_t length) override;
+ 
++  // --afs_trace: logs the first read of every entry of an AFS archive (index, size, offset). `table` is
++  // the archive's entry table (u32 LE offset, size pairs), or empty to read it from the file.
++  void InitAfsTrace(const std::string& archive_name, const std::vector<uint8_t>& table);
++
+  protected:
++  void TraceAfsRead(size_t byte_offset, size_t length);
++
+   std::unique_ptr<rex::filesystem::FileHandle> file_handle_;
++
++ private:
++  struct AfsTrace {
++    std::string name;
++    std::vector<uint32_t> offset, size;
++    std::vector<bool> seen;
++  };
++  std::unique_ptr<AfsTrace> trace_;
+ };
+ 
+ // Read-only view of an AFS archive with entries replaced by mods (see afs_patch.h).
+diff --git a/src/filesystem/devices/host_path_entry.cpp b/src/filesystem/devices/host_path_entry.cpp
+index f6d778f5..9f3925b3 100644
+--- a/src/filesystem/devices/host_path_entry.cpp
++++ b/src/filesystem/devices/host_path_entry.cpp
+@@ -62,11 +62,16 @@ X_STATUS HostPathEntry::Open(uint32_t desired_access, File** out_file) {
+     // TODO(benvanik): pick correct response.
+     return X_STATUS_NO_SUCH_FILE;
+   }
++  const bool is_afs = name().size() > 4 && rex::string::utf8_equal_case(name().substr(name().size() - 4), ".afs");
+   if (afs_patch_) {
+-    *out_file = new PatchedAfsFile(desired_access, this, std::move(file_handle), afs_patch_);
++    auto* file = new PatchedAfsFile(desired_access, this, std::move(file_handle), afs_patch_);
++    if (is_afs) file->InitAfsTrace(name(), afs_patch_->table);
++    *out_file = file;
+     return X_STATUS_SUCCESS;
+   }
+-  *out_file = new HostPathFile(desired_access, this, std::move(file_handle));
++  auto* file = new HostPathFile(desired_access, this, std::move(file_handle));
++  if (is_afs) file->InitAfsTrace(name(), {});
++  *out_file = file;
+   return X_STATUS_SUCCESS;
+ }
+ 
+diff --git a/src/filesystem/devices/host_path_file.cpp b/src/filesystem/devices/host_path_file.cpp
+index 9307496f..8337cfbf 100644
+--- a/src/filesystem/devices/host_path_file.cpp
++++ b/src/filesystem/devices/host_path_file.cpp
+@@ -12,12 +12,59 @@
+ #include <rex/filesystem/devices/host_path_entry.h>
+ #include <rex/filesystem/devices/host_path_file.h>
+ 
++#include <rex/cvar.h>
++#include <rex/logging.h>
++
+ #include <algorithm>
+ #include <cstdio>
+ #include <cstring>
+ 
++REXCVAR_DEFINE_BOOL(afs_trace, false, "Runtime",
++                    "Log the first read of every AFS archive entry (index, size, offset): shows which assets the game loads");
++
+ namespace rex::filesystem {
+ 
++void HostPathFile::InitAfsTrace(const std::string& archive_name, const std::vector<uint8_t>& table) {
++  if (!REXCVAR_GET(afs_trace)) return;
++  std::vector<uint8_t> raw = table;
++  if (raw.empty()) {
++    uint8_t head[8];
++    size_t got = 0;
++    if (!file_handle_->Read(0, head, 8, &got) || got != 8 || std::memcmp(head, "AFS\0", 4) != 0) return;
++    const uint32_t count = head[4] | head[5] << 8 | head[6] << 16 | uint32_t(head[7]) << 24;
++    if (count == 0 || count > (1u << 20)) return;
++    raw.resize(size_t(count) * 8);
++    if (!file_handle_->Read(8, raw.data(), raw.size(), &got) || got != raw.size()) return;
++  }
++  auto t = std::make_unique<AfsTrace>();
++  t->name = archive_name;
++  const size_t n = raw.size() / 8;
++  t->offset.resize(n);
++  t->size.resize(n);
++  t->seen.assign(n, false);
++  for (size_t i = 0; i < n; ++i) {
++    const uint8_t* p = raw.data() + i * 8;
++    t->offset[i] = p[0] | p[1] << 8 | p[2] << 16 | uint32_t(p[3]) << 24;
++    t->size[i] = p[4] | p[5] << 8 | p[6] << 16 | uint32_t(p[7]) << 24;
++  }
++  trace_ = std::move(t);
++  REXFS_INFO("AFS trace on for {} ({} entries)", archive_name, n);
++}
++
++void HostPathFile::TraceAfsRead(size_t byte_offset, size_t length) {
++  if (!trace_ || length == 0) return;
++  AfsTrace& t = *trace_;
++  const uint64_t end = uint64_t(byte_offset) + length;
++  for (size_t i = 0; i < t.offset.size(); ++i) {
++    // Entries are few thousand; a linear scan per read is fine for a debug feature.
++    if (t.seen[i] || t.size[i] == 0) continue;
++    if (byte_offset < uint64_t(t.offset[i]) + t.size[i] && end > t.offset[i]) {
++      t.seen[i] = true;
++      REXFS_INFO("AFS read {} entry {} ({} bytes, offset {})", t.name, i, t.size[i], t.offset[i]);
++    }
++  }
++}
++
+ HostPathFile::HostPathFile(uint32_t file_access, HostPathEntry* entry,
+                            std::unique_ptr<rex::filesystem::FileHandle> file_handle)
+     : File(file_access, entry), file_handle_(std::move(file_handle)) {}
+@@ -35,6 +82,7 @@ X_STATUS HostPathFile::ReadSync(std::span<uint8_t> buffer, size_t byte_offset,
+   }
+ 
+   if (file_handle_->Read(byte_offset, buffer.data(), buffer.size(), out_bytes_read)) {
++    TraceAfsRead(byte_offset, buffer.size());
+     return X_STATUS_SUCCESS;
+   } else {
+     return X_STATUS_END_OF_FILE;
+@@ -99,6 +147,7 @@ X_STATUS PatchedAfsFile::ReadSync(std::span<uint8_t> buffer, size_t byte_offset,
+     done += size_t(n);
+   }
+   if (out_bytes_read) *out_bytes_read = done;
++  TraceAfsRead(byte_offset, done);
+   return X_STATUS_SUCCESS;
+ }
+ 

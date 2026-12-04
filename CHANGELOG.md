@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`--afs_trace=true` (SDK patch 0051):** logs the first read of each AFS entry to `logs/rb2.log`, to map which
+  entries each character ID loads (see `docs/CHARACTER_LOADER.md`).
 - **Mods tab (More → Mods):** add a `.zip` or `.rb2mod`, switch mods on and off, remove them, master "Enable mods" switch.
   Replacement mods are laid over the game in memory at start-up (SDK patches 0049 and 0050,
   `--mods_overlay_list`); the extracted game is never modified. A `data/` tree replaces whole files; an
