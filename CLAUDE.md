@@ -43,9 +43,15 @@ próximo (mesmo SDK, Renut, launcher): `~/AndroidStudioProjects/Dragon-Burst`.
     `ui/screens/ModsScreen.kt`, `LaunchConfig` passa `--mods_overlay_list=` (chave `mods_enabled`). Patch 0049 do SDK
     (`HostPathDevice::ApplyOverlay`): cada arquivo do overlay substitui na árvore em memória o arquivo do jogo de mesmo
     caminho relativo (sem diferenciar maiúsculas); o jogo em disco não muda. Teste JVM: `ModStoreTest`
-    (`RB2MOD_SAMPLE=<.rb2mod>` liga o teste com o pacote real). **Limite:** o overlay é por arquivo do disco; quase todo o
-    conteúdo do RB2 fica dentro dos `st_pack_*.afs`, então mods de assets precisam de um overlay por entrada de pacote
-    (hook no carregador CRI `sub_82469320`), ainda não feito. Mods `.rb2mod` (personagem novo por ID, do Mod Manager do
+    (`RB2MOD_SAMPLE=<.rb2mod>` liga o teste com o pacote real). Patch 0050 do SDK (`afs_patch.cpp`, `PatchedAfsFile`):
+    arquivo `afs/<nome do .afs>/<índice>.bin` no overlay substitui a **entrada** `<índice>` do pacote: os bytes novos
+    vão depois do fim do arquivo real e a tabela (offset/tamanho a partir do byte 8) é reescrita só na leitura; o .afs
+    em disco não muda. O jogo acha os assets só pelo índice (a tabela de nomes do AFS é "battl" em tudo). Os índices
+    saem dos nomes dentro de cada entrada (STPZ/0DCS → STPK): `tools/mods/afs_index.py <afs> [texto]`; empacotar um
+    mod: `tools/mods/make_afs_mod.py`. Ex.: Vegeta (ID 71, "vegeta_6"): modelo 5118–5122, moveset 4342, ataques
+    2982–3023 no `st_pack_battle_character_pt_x360.afs`. Verificado no PC com um teste de leituras aleatórias contra um
+    arquivo de referência independente (20 mil leituras, bordas incluídas); **ainda não testado no jogo/aparelho**
+    (não se sabe se o carregador aceita um STPK cru no lugar de STPZ). Mods `.rb2mod` (personagem novo por ID, do Mod Manager do
     port de PC) são guardados e listados, mas sem carregador de personagem não podem ser ligados.
   - Posições: frações de uma tela 16:9 levadas à tela real por `ScreenMap` (cada lado guarda a distância da sua
     borda); layouts salvos com `version` 1 continuam lineares. Guia dos controles: `controls/ControlsGuideActivity.kt`.

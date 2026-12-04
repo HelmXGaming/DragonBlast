@@ -62,6 +62,13 @@ class ModStoreTest {
         assertEquals("Cool Skin", m.overlayRoot!!.name)
     }
 
+    @Test fun afsEntryModIsAReplacementMod() {
+        val m = ModStore.importStream(zip("My Skin/afs/st_pack_battle_character_pt_x360.afs/5118.bin" to "x", "My Skin/rb2mod.txt" to "y"), "My Skin.zip")
+        assertEquals(ModKind.REPLACEMENT, m.kind)
+        assertTrue(File(m.overlayRoot, "afs/st_pack_battle_character_pt_x360.afs/5118.bin").isFile)
+        assertEquals("My Skin", m.overlayRoot!!.name)
+    }
+
     @Test fun activeListFollowsSwitches() {
         val a = ModStore.importStream(zip("data/a.bin" to "1"), "A.zip")
         Thread.sleep(5)

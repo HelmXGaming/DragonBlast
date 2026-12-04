@@ -3,9 +3,11 @@
 ## Unreleased
 
 - **Mods tab (More → Mods):** add a `.zip` or `.rb2mod`, switch mods on and off, remove them, master "Enable mods" switch.
-  Replacement mods (a `data/` tree) are laid over the game's files in memory at start-up (SDK patch 0049,
-  `--mods_overlay_list`); the extracted game is never modified. Limitation: the overlay works per file on disk, so mods
-  that edit assets inside the `st_pack_*.afs` archives need a pack-entry overlay that is not written yet. `.rb2mod`
+  Replacement mods are laid over the game in memory at start-up (SDK patches 0049 and 0050,
+  `--mods_overlay_list`); the extracted game is never modified. A `data/` tree replaces whole files; an
+  `afs/<archive>/<index>.bin` file replaces one entry inside a `st_pack_*.afs` archive, which is where nearly all the
+  game's assets live (`tools/mods/afs_index.py` finds an entry's index, `tools/mods/make_afs_mod.py` builds a mod).
+  The archive patching is tested on the PC against the real packs but not yet in the game. `.rb2mod`
   new-character packages from the PC Mod Manager are stored and listed but cannot be switched on until the engine has a
   character loader.
 - **English only:** the launcher is English-only; the Portuguese and Spanish strings and the app-language selector are

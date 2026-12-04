@@ -1,0 +1,474 @@
+diff --git a/include/rex/filesystem/devices/afs_patch.h b/include/rex/filesystem/devices/afs_patch.h
+new file mode 100644
+index 00000000..0cee2e94
+--- /dev/null
++++ b/include/rex/filesystem/devices/afs_patch.h
+@@ -0,0 +1,45 @@
++/**
++ * Dragon Blast mods: a patched view of an AFS archive (RB2's st_pack_*.afs).
++ *
++ * The game finds every asset by its index in the archive's entry table (the name table holds nothing
++ * useful), so a mod replaces entry N: the new bytes are appended after the end of the real file and the
++ * table slot for N is pointed at them. The archive on disk is never written.
++ */
++
++#pragma once
++
++#include <cstdint>
++#include <filesystem>
++#include <map>
++#include <memory>
++#include <vector>
++
++namespace rex::filesystem {
++
++struct AfsPatch {
++  struct Extra {
++    uint64_t begin = 0;  // Offset in the patched file.
++    uint64_t size = 0;
++    std::filesystem::path path;
++  };
++
++  static constexpr uint64_t kTableBegin = 8;  // "AFS\0", u32 count, then count x (u32 offset, u32 size).
++  static constexpr uint64_t kAlign = 0x800;
++
++  std::vector<uint8_t> table;  // Patched bytes of [kTableBegin, kTableBegin + table.size()).
++  uint64_t base_size = 0;      // Size of the real file.
++  uint64_t total_size = 0;     // Size of the patched file.
++  std::vector<Extra> extras;   // Sorted by begin.
++
++  // Builds a patch for the archive at `archive` from {entry index -> replacement file}. Entries that
++  // cannot be applied (bad index, empty or oversize file) are skipped and counted in *skipped.
++  // Returns null when nothing can be applied.
++  static std::shared_ptr<const AfsPatch> Build(
++      const std::filesystem::path& archive,
++      const std::map<uint32_t, std::filesystem::path>& replacements, size_t* skipped);
++
++  // The appended region that holds `offset`, or null.
++  const Extra* FindExtra(uint64_t offset) const;
++};
++
++}  // namespace rex::filesystem
+diff --git a/include/rex/filesystem/devices/host_path_device.h b/include/rex/filesystem/devices/host_path_device.h
+index f6d4f2f7..2357b82f 100644
+--- a/include/rex/filesystem/devices/host_path_device.h
++++ b/include/rex/filesystem/devices/host_path_device.h
+@@ -11,6 +11,7 @@
+ 
+ #pragma once
+ 
++#include <map>
+ #include <string>
+ #include <vector>
+ 
+@@ -35,6 +36,11 @@ class HostPathDevice : public Device {
+   // changes; the game folder on disk is never touched. Returns the number of files placed.
+   size_t ApplyOverlay(const std::filesystem::path& overlay_root);
+ 
++  // Overlay files under `afs/<archive name>/<entry index>.bin` do not replace files: each replaces
++  // one entry of that AFS archive (see afs_patch.h). Call once after every ApplyOverlay; returns the
++  // number of entries replaced.
++  size_t FinalizeOverlay();
++
+   bool is_read_only() const override { return read_only_; }
+   // NOTE(tomc): When true, host file handles open with FILE_SHARE_DELETE so an open read
+   // handle (e.g. a save-slot preview) does not block an overwrite's
+@@ -53,6 +59,9 @@ class HostPathDevice : public Device {
+   uint32_t bytes_per_sector() const override { return 0x200; }
+ 
+  private:
++  // Lower-cased archive name -> {entry index -> replacement file}, filled by ApplyOverlay.
++  std::map<std::string, std::map<uint32_t, std::filesystem::path>> afs_replacements_;
++
+   void PopulateEntry(HostPathEntry* parent_entry);
+ 
+   std::string name_;
+diff --git a/include/rex/filesystem/devices/host_path_entry.h b/include/rex/filesystem/devices/host_path_entry.h
+index e061b066..d22aae23 100644
+--- a/include/rex/filesystem/devices/host_path_entry.h
++++ b/include/rex/filesystem/devices/host_path_entry.h
+@@ -13,7 +13,10 @@
+ 
+ #include <string>
+ 
++#include <memory>
++
+ #include <rex/filesystem.h>
++#include <rex/filesystem/devices/afs_patch.h>
+ #include <rex/filesystem/entry.h>
+ 
+ namespace rex::filesystem {
+@@ -35,7 +38,8 @@ class HostPathEntry : public Entry {
+   X_STATUS Open(uint32_t desired_access, File** out_file) override;
+   bool Truncate() override;
+ 
+-  bool can_map() const override { return true; }
++  // A patched archive has no single host file to map.
++  bool can_map() const override { return !afs_patch_; }
+   std::unique_ptr<memory::MappedMemory> OpenMapped(memory::MappedMemory::Mode mode, size_t offset,
+                                                    size_t length) override;
+   void update() override;
+@@ -53,6 +57,7 @@ class HostPathEntry : public Entry {
+   X_STATUS RenameEntryInternal(const std::vector<std::string_view>& path_parts) override;
+ 
+   std::filesystem::path host_path_;
++  std::shared_ptr<const AfsPatch> afs_patch_;  // Set by HostPathDevice::FinalizeOverlay.
+ };
+ 
+ }  // namespace rex::filesystem
+diff --git a/include/rex/filesystem/devices/host_path_file.h b/include/rex/filesystem/devices/host_path_file.h
+index 789315c9..f75e3c40 100644
+--- a/include/rex/filesystem/devices/host_path_file.h
++++ b/include/rex/filesystem/devices/host_path_file.h
+@@ -11,10 +11,12 @@
+ 
+ #pragma once
+ 
++#include <memory>
+ #include <span>
+ #include <string>
+ 
+ #include <rex/filesystem.h>
++#include <rex/filesystem/devices/afs_patch.h>
+ #include <rex/filesystem/file.h>
+ 
+ namespace rex::filesystem {
+@@ -34,8 +36,22 @@ class HostPathFile : public File {
+                      size_t* out_bytes_written) override;
+   X_STATUS SetLength(size_t length) override;
+ 
+- private:
++ protected:
+   std::unique_ptr<rex::filesystem::FileHandle> file_handle_;
+ };
+ 
++// Read-only view of an AFS archive with entries replaced by mods (see afs_patch.h).
++class PatchedAfsFile : public HostPathFile {
++ public:
++  PatchedAfsFile(uint32_t file_access, HostPathEntry* entry,
++                 std::unique_ptr<rex::filesystem::FileHandle> file_handle,
++                 std::shared_ptr<const AfsPatch> patch)
++      : HostPathFile(file_access, entry, std::move(file_handle)), patch_(std::move(patch)) {}
++
++  X_STATUS ReadSync(std::span<uint8_t> buffer, size_t byte_offset, size_t* out_bytes_read) override;
++
++ private:
++  std::shared_ptr<const AfsPatch> patch_;
++};
++
+ }  // namespace rex::filesystem
+diff --git a/src/filesystem/CMakeLists.txt b/src/filesystem/CMakeLists.txt
+index 577e4c9f..03c0e080 100644
+--- a/src/filesystem/CMakeLists.txt
++++ b/src/filesystem/CMakeLists.txt
+@@ -2,6 +2,7 @@ add_library(rexfilesystem OBJECT
+     device.cpp
+     entry.cpp
+     virtual_file_system.cpp
++    devices/afs_patch.cpp
+     devices/disc_image_device.cpp
+     devices/disc_image_entry.cpp
+     devices/disc_image_file.cpp
+diff --git a/src/filesystem/devices/afs_patch.cpp b/src/filesystem/devices/afs_patch.cpp
+new file mode 100644
+index 00000000..94b0b49c
+--- /dev/null
++++ b/src/filesystem/devices/afs_patch.cpp
+@@ -0,0 +1,95 @@
++/**
++ * Dragon Blast mods: AFS archive patch (see afs_patch.h).
++ */
++
++#include <rex/filesystem/devices/afs_patch.h>
++
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++#include <system_error>
++
++#include <rex/filesystem.h>
++
++namespace rex::filesystem {
++
++namespace {
++uint32_t ReadLe32(const uint8_t* p) {
++  return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
++}
++void WriteLe32(uint8_t* p, uint32_t v) {
++  p[0] = uint8_t(v);
++  p[1] = uint8_t(v >> 8);
++  p[2] = uint8_t(v >> 16);
++  p[3] = uint8_t(v >> 24);
++}
++}  // namespace
++
++std::shared_ptr<const AfsPatch> AfsPatch::Build(
++    const std::filesystem::path& archive,
++    const std::map<uint32_t, std::filesystem::path>& replacements, size_t* skipped) {
++  size_t skip = 0;
++  auto done = [&](std::shared_ptr<const AfsPatch> p) {
++    if (skipped) *skipped = skip;
++    return p;
++  };
++  std::error_code ec;
++  const uint64_t real_size = std::filesystem::file_size(archive, ec);
++  if (ec || real_size < kTableBegin) {
++    skip = replacements.size();
++    return done(nullptr);
++  }
++  FILE* f = OpenFile(archive, "rb");
++  if (!f) {
++    skip = replacements.size();
++    return done(nullptr);
++  }
++  uint8_t head[8];
++  bool ok = std::fread(head, 1, 8, f) == 8 && std::memcmp(head, "AFS\0", 4) == 0;
++  const uint32_t count = ok ? ReadLe32(head + 4) : 0;
++  std::vector<uint8_t> table;
++  if (ok && count > 0 && count < (1u << 20) && kTableBegin + uint64_t(count) * 8 <= real_size) {
++    table.resize(size_t(count) * 8);
++    ok = std::fread(table.data(), 1, table.size(), f) == table.size();
++  } else {
++    ok = false;
++  }
++  std::fclose(f);
++  if (!ok) {
++    skip = replacements.size();
++    return done(nullptr);
++  }
++
++  auto patch = std::make_shared<AfsPatch>();
++  patch->base_size = real_size;
++  patch->table = std::move(table);
++  uint64_t cursor = (real_size + kAlign - 1) / kAlign * kAlign;
++  for (const auto& [index, path] : replacements) {
++    std::error_code size_ec;
++    const uint64_t size = std::filesystem::file_size(path, size_ec);
++    // Offsets and sizes are 32-bit in the table; an empty file would make a zero-length entry.
++    if (index >= count || size_ec || size == 0 || cursor + size > 0xFFFFFFFFull) {
++      ++skip;
++      continue;
++    }
++    WriteLe32(patch->table.data() + size_t(index) * 8, uint32_t(cursor));
++    WriteLe32(patch->table.data() + size_t(index) * 8 + 4, uint32_t(size));
++    patch->extras.push_back({cursor, size, path});
++    cursor = (cursor + size + kAlign - 1) / kAlign * kAlign;
++  }
++  if (patch->extras.empty()) {
++    return done(nullptr);
++  }
++  patch->total_size = cursor;
++  return done(patch);
++}
++
++const AfsPatch::Extra* AfsPatch::FindExtra(uint64_t offset) const {
++  auto it = std::upper_bound(extras.begin(), extras.end(), offset,
++                             [](uint64_t o, const Extra& e) { return o < e.begin; });
++  if (it == extras.begin()) return nullptr;
++  --it;
++  return offset < it->begin + it->size ? &*it : nullptr;
++}
++
++}  // namespace rex::filesystem
+diff --git a/src/filesystem/devices/host_path_device.cpp b/src/filesystem/devices/host_path_device.cpp
+index c668c818..a5be4220 100644
+--- a/src/filesystem/devices/host_path_device.cpp
++++ b/src/filesystem/devices/host_path_device.cpp
+@@ -12,6 +12,8 @@
+ #include <rex/filesystem/devices/host_path_entry.h>
+ 
+ #include <algorithm>
++#include <cctype>
++#include <string>
+ 
+ #include <rex/filesystem.h>
+ #include <rex/filesystem/devices/host_path_device.h>
+@@ -142,6 +144,20 @@ size_t HostPathDevice::ApplyOverlay(const std::filesystem::path& overlay_root) {
+         parts.push_back(part);
+       }
+     }
++    // afs/<archive name>/<entry index>.bin replaces one entry of an AFS archive (FinalizeOverlay).
++    if (parts.size() == 3 && rex::string::utf8_equal_case(rex::path_to_utf8(parts[0]), "afs")) {
++      const std::string file_name = rex::path_to_utf8(parts[2]);
++      const size_t dot = file_name.find('.');
++      if (dot != std::string::npos && dot > 0 && dot <= 9 &&
++          rex::string::utf8_equal_case(file_name.substr(dot), ".bin") &&
++          file_name.find_first_not_of("0123456789") == dot) {
++        std::string archive = rex::path_to_utf8(parts[1]);
++        std::transform(archive.begin(), archive.end(), archive.begin(),
++                       [](unsigned char c) { return char(std::tolower(c)); });
++        afs_replacements_[archive][uint32_t(std::stoul(file_name.substr(0, dot)))] = it->path();
++      }
++      continue;
++    }
+     auto* current = static_cast<HostPathEntry*>(root_entry_.get());
+     bool ok = !parts.empty();
+     for (size_t i = 0; ok && i < parts.size(); ++i) {
+@@ -185,6 +201,54 @@ size_t HostPathDevice::ApplyOverlay(const std::filesystem::path& overlay_root) {
+   return placed;
+ }
+ 
++size_t HostPathDevice::FinalizeOverlay() {
++  size_t replaced = 0;
++  for (const auto& [archive, entries] : afs_replacements_) {
++    // The archive is wherever the game keeps it (data/X360/...): find it by name.
++    HostPathEntry* found = nullptr;
++    std::vector<HostPathEntry*> stack{static_cast<HostPathEntry*>(root_entry_.get())};
++    while (!stack.empty() && !found) {
++      auto* dir = stack.back();
++      stack.pop_back();
++      for (const auto& child : dir->children()) {
++        auto* c = static_cast<HostPathEntry*>(child.get());
++        if (c->attributes_ & kFileAttributeDirectory) {
++          stack.push_back(c);
++        } else {
++          std::string lower = c->name();
++          std::transform(lower.begin(), lower.end(), lower.begin(),
++                         [](unsigned char ch) { return char(std::tolower(ch)); });
++          if (lower == archive) {
++            found = c;
++            break;
++          }
++        }
++      }
++    }
++    if (!found) {
++      REXFS_WARN("Mods: no archive named {} in the game data; {} entr(ies) ignored", archive,
++                 entries.size());
++      continue;
++    }
++    size_t skipped = 0;
++    auto patch = AfsPatch::Build(found->host_path_, entries, &skipped);
++    if (skipped) {
++      REXFS_WARN("Mods: {} entr(ies) for {} were not applied (bad index or empty file)", skipped,
++                 archive);
++    }
++    if (!patch) {
++      continue;
++    }
++    found->afs_patch_ = patch;
++    found->size_ = patch->total_size;
++    found->allocation_size_ = rex::round_up(patch->total_size, bytes_per_sector());
++    replaced += patch->extras.size();
++    REXFS_INFO("Mods: {} entr(ies) of {} replaced", patch->extras.size(), archive);
++  }
++  afs_replacements_.clear();
++  return replaced;
++}
++
+ void HostPathDevice::PopulateEntry(HostPathEntry* parent_entry) {
+   auto child_infos = rex::filesystem::ListFiles(parent_entry->host_path());
+   for (auto& child_info : child_infos) {
+diff --git a/src/filesystem/devices/host_path_entry.cpp b/src/filesystem/devices/host_path_entry.cpp
+index d0dce004..f6d778f5 100644
+--- a/src/filesystem/devices/host_path_entry.cpp
++++ b/src/filesystem/devices/host_path_entry.cpp
+@@ -62,6 +62,10 @@ X_STATUS HostPathEntry::Open(uint32_t desired_access, File** out_file) {
+     // TODO(benvanik): pick correct response.
+     return X_STATUS_NO_SUCH_FILE;
+   }
++  if (afs_patch_) {
++    *out_file = new PatchedAfsFile(desired_access, this, std::move(file_handle), afs_patch_);
++    return X_STATUS_SUCCESS;
++  }
+   *out_file = new HostPathFile(desired_access, this, std::move(file_handle));
+   return X_STATUS_SUCCESS;
+ }
+diff --git a/src/filesystem/devices/host_path_file.cpp b/src/filesystem/devices/host_path_file.cpp
+index 4c57a185..9307496f 100644
+--- a/src/filesystem/devices/host_path_file.cpp
++++ b/src/filesystem/devices/host_path_file.cpp
+@@ -12,6 +12,10 @@
+ #include <rex/filesystem/devices/host_path_entry.h>
+ #include <rex/filesystem/devices/host_path_file.h>
+ 
++#include <algorithm>
++#include <cstdio>
++#include <cstring>
++
+ namespace rex::filesystem {
+ 
+ HostPathFile::HostPathFile(uint32_t file_access, HostPathEntry* entry,
+@@ -37,6 +41,67 @@ X_STATUS HostPathFile::ReadSync(std::span<uint8_t> buffer, size_t byte_offset,
+   }
+ }
+ 
++X_STATUS PatchedAfsFile::ReadSync(std::span<uint8_t> buffer, size_t byte_offset,
++                                  size_t* out_bytes_read) {
++  if (!(file_access_ & (FileAccess::kGenericRead | FileAccess::kFileReadData))) {
++    return X_STATUS_ACCESS_DENIED;
++  }
++  const AfsPatch& p = *patch_;
++  size_t done = 0;
++  if (out_bytes_read) *out_bytes_read = 0;
++  if (byte_offset >= p.total_size) {
++    return X_STATUS_END_OF_FILE;
++  }
++  const uint64_t end = std::min<uint64_t>(p.total_size, uint64_t(byte_offset) + buffer.size());
++  uint64_t pos = byte_offset;
++  const uint64_t table_end = AfsPatch::kTableBegin + p.table.size();
++  while (pos < end) {
++    uint8_t* out = buffer.data() + done;
++    uint64_t n;
++    if (pos >= AfsPatch::kTableBegin && pos < table_end) {
++      // The entry table, with the replaced slots.
++      n = std::min<uint64_t>(end, table_end) - pos;
++      std::memcpy(out, p.table.data() + (pos - AfsPatch::kTableBegin), size_t(n));
++    } else if (pos >= p.base_size) {
++      // Appended replacement data; the gaps between entries read as zeros.
++      if (const AfsPatch::Extra* e = p.FindExtra(pos)) {
++        n = std::min<uint64_t>(end, e->begin + e->size) - pos;
++        FILE* f = rex::filesystem::OpenFile(e->path, "rb");
++        if (!f || !rex::filesystem::Seek(f, int64_t(pos - e->begin), SEEK_SET) ||
++            std::fread(out, 1, size_t(n), f) != n) {
++          if (f) std::fclose(f);
++          return X_STATUS_END_OF_FILE;
++        }
++        std::fclose(f);
++      } else {
++        uint64_t next = end;
++        for (const auto& x : p.extras) {
++          if (x.begin > pos) {
++            next = std::min<uint64_t>(next, x.begin);
++            break;
++          }
++        }
++        n = next - pos;
++        std::memset(out, 0, size_t(n));
++      }
++    } else {
++      // The real file, up to the next patched region.
++      uint64_t stop = std::min<uint64_t>(end, p.base_size);
++      if (pos < AfsPatch::kTableBegin) stop = std::min<uint64_t>(stop, AfsPatch::kTableBegin);
++      else if (pos < table_end) stop = std::min<uint64_t>(stop, table_end);
++      n = stop - pos;
++      size_t got = 0;
++      if (!file_handle_->Read(size_t(pos), out, size_t(n), &got) || got != n) {
++        return X_STATUS_END_OF_FILE;
++      }
++    }
++    pos += n;
++    done += size_t(n);
++  }
++  if (out_bytes_read) *out_bytes_read = done;
++  return X_STATUS_SUCCESS;
++}
++
+ X_STATUS HostPathFile::WriteSync(std::span<const uint8_t> buffer, size_t byte_offset,
+                                  size_t* out_bytes_written) {
+   if (!(file_access_ &
+diff --git a/src/system/runtime.cpp b/src/system/runtime.cpp
+index 4f179674..858e74d9 100644
+--- a/src/system/runtime.cpp
++++ b/src/system/runtime.cpp
+@@ -331,7 +331,9 @@ bool Runtime::SetupVfs() {
+         REXSYS_INFO("Mods: {} file(s) from {}", n, root->string());
+         placed += n;
+       }
+-      REXSYS_INFO("Mods: {} overlay folder(s), {} file(s) replaced or added", roots.size(), placed);
++      const size_t entries = device->FinalizeOverlay();
++      REXSYS_INFO("Mods: {} overlay folder(s), {} file(s) replaced or added, {} archive entr(ies) replaced",
++                  roots.size(), placed, entries);
+     }
+   }
+   if (!file_system_->RegisterDevice(std::move(device))) {

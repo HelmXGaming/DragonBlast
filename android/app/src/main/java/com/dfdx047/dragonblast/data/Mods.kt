@@ -17,6 +17,9 @@ import java.util.zip.ZipInputStream
  *
  * CHARACTER mods (`.rb2mod` packages from the PC port's Mod Manager) add a new fighter by ID. They are
  * stored and listed, but the engine has no character loader yet, so they cannot be switched on.
+ *
+ * An `afs/<archive name>/<entry index>.bin` file replaces entry <index> of that archive (SDK patch 0050): the
+ * game finds its assets by archive entry, so this is how skin, costume and moveset mods reach it.
  */
 enum class ModKind { REPLACEMENT, CHARACTER }
 
@@ -165,7 +168,7 @@ object ModStore {
 
     private fun finish(partial: File, content: File, displayName: String, files: Int, bytes: Long): Mod {
         // The manifest of a .rb2mod, at the top or one folder down.
-        val manifestFile = content.walkTopDown().maxDepth(2).firstOrNull { it.isFile && it.name.equals("rb2mod.json", true) }
+        val manifestFile = content.walkTopDown().maxDepth(2).firstOrNull { it.isFile && (it.name.equals("rb2mod.json", true) || it.name.equals("mod.json", true)) }
         val manifest = manifestFile?.let { runCatching { JSONObject(it.readText()) }.getOrNull() }
         val packages = manifest?.optJSONArray("packages") ?: JSONArray()
         val isCharacter = (0 until packages.length()).any { packages.optJSONObject(it)?.optString("kind") == "character" } ||
@@ -174,9 +177,10 @@ object ModStore {
 
         var overlayRel = ""
         if (!isCharacter) {
-            // Replacement mod: the shallowest folder that holds a `data` folder is the overlay root.
+            // Replacement mod: the shallowest folder that holds a `data` folder (whole files) or an `afs` folder
+            // (entries of the st_pack_*.afs archives, afs/<archive>/<index>.bin) is the overlay root.
             val dataDir = content.walkTopDown().maxDepth(4)
-                .filter { it.isDirectory && it.name.equals("data", true) }
+                .filter { it.isDirectory && (it.name.equals("data", true) || it.name.equals("afs", true)) }
                 .minByOrNull { it.relativeTo(content).path.count { c -> c == File.separatorChar } }
                 ?: throw ModException(ModException.Reason.NOT_A_MOD)
             overlayRel = (dataDir.parentFile ?: content).relativeTo(content).path
